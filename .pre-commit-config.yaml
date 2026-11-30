@@ -1,0 +1,7 @@
+# Bonus TP Jour 1 : lance ruff avant chaque commit (même version que requirements-dev.txt).
+# Installation : pip install pre-commit  puis  pre-commit install
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.7.4
+    hooks:
+      - id: ruff

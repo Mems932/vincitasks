@@ -101,9 +101,9 @@ La modification a ensuite été annulée par `git revert HEAD` (pas de réécrit
 
 ![Checks obligatoires dans le ruleset](docs/1c-etape12-ruleset.png)
 
-Vérification : la PR #6 casse volontairement `test_health`. Les tests échouent, la PR est bloquée et le bouton de fusion est grisé (PR fermée ensuite sans fusion).
+Vérification : la PR #6 casse volontairement `test_health`. Les checks obligatoires `Tests (Python 3.11)` échouent (`Tests (Python 3.12)` est annulé automatiquement par la matrice), et la branche n'est plus à jour avec `main` : le bouton **Merge pull request est grisé**, la fusion est impossible. La PR a ensuite été fermée sans fusion.
 
-_Capture de la PR #6 bloquée : à ajouter (`docs/1c-etape12-pr-bloquee.png`)._
+![PR #6 bloquée : checks requis en échec, bouton Merge grisé](docs/1c-etape12-pr-bloquee.png)
 
 **Étape 13 · Badge et annulation des exécutions obsolètes.** Badge CI en haut du README : l'état du pipeline sur `main` est visible dès l'arrivée sur le dépôt. Bloc `concurrency` (`group: ci-${{ github.ref }}`, `cancel-in-progress: true`) : si un nouveau commit est poussé sur une branche alors qu'un pipeline tourne encore pour le précédent, celui-ci est annulé, ce qui économise des minutes de runner et donne plus vite le résultat utile.
 

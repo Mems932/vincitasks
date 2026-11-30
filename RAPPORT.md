@@ -33,7 +33,7 @@ Commit `test: push direct interdit` sur `main` puis `git push` : refus `GH013: R
 - Champ `priority` (`basse`, `normale`, `haute`, défaut `normale`) ; valeur invalide → 400. 3 tests ajoutés, 9 tests au vert, `ruff check .` OK.
 - Revue : faute de binôme, relecture en commentaire par l'auteur ; la PR est restée bloquée tant que la conversation n'était pas résolue, puis a été fusionnée.
 
-- Durée du pipeline avant / après cache : _TP 1B / 1C_
+- Durée du pipeline avant / après cache : `pip install` ≈ 3-4 s sans cache, 2-4 s au 1er passage avec cache, 2-3 s au 2e passage ; job complet ≈ 10 s dans tous les cas (détail et analyse dans la section TP 1C).
 - Difficultés rencontrées :
   - Authentification Git non configurée : push refusé (`Permission denied (publickey)`). Résolu en générant une clé SSH ed25519 et en l'ajoutant au compte GitHub.
   - Remote enregistré en minuscules (`mems932`) : message « This repository moved », corrigé avec `git remote set-url`.
@@ -76,6 +76,43 @@ La modification a ensuite été annulée par `git revert HEAD` (pas de réécrit
 **Combien de temps entre le push et la connaissance de l'échec ?** Environ **22 s** (push à 15:05:33, résultat en échec à 15:05:54, heure de Paris) : quelques secondes pour que GitHub démarre le run, puis ~7 s d'exécution du job. Mesure cohérente avec le premier essai de la PR #4 (≈ 21 s).
 
 **Pourquoi cette durée est importante pour l'équipe ?** Plus le retour est rapide, plus l'erreur est corrigée tant que le développeur a encore le contexte en tête, sans être passé à autre chose ni avoir bâti d'autres changements par-dessus. Un retour en quelques secondes ou minutes permet de bloquer le défaut au stade de la PR, avant qu'il n'atteigne `main` puis la production (cause des deux incidents du mois dernier). Si le pipeline devenait lent, les développeurs attendraient moins volontiers son résultat ou regrouperaient leurs changements, ce qui retarderait la détection et compliquerait l'identification de la cause : d'où l'intérêt du cache et de la parallélisation (TP 1C).
+
+### TP 1C · Industrialiser le pipeline (PR #5)
+
+**Étape 10 · Deux jobs et une matrice.** Le workflow comporte un job `Lint (ruff)` et un job `Tests` qui en dépend (`needs: lint`) : inutile de lancer les tests si le style est déjà en échec. Le job `Tests` s'exécute sur une matrice Python **3.11 et 3.12**, ce qui vérifie la compatibilité avec les deux versions supportées. Le rapport JUnit de chaque version est archivé avec `actions/upload-artifact@v4` et `if: always()`, pour qu'il reste consultable **même quand les tests échouent**, c'est justement là qu'il est utile. Permissions toujours limitées à `contents: read`.
+
+![Workflow : jobs lint et test](docs/1c-etape10-workflow.png)
+
+![Graphe des jobs (Lint puis matrice de tests) et 2 artefacts](docs/1c-etape10-jobs-artefacts.png)
+
+**Étape 11 · Cache des dépendances.** `actions/setup-python` avec `cache: pip` et `cache-dependency-path: requirements-dev.txt` : la clé du cache dépend du contenu de `requirements-dev.txt`, il est donc invalidé automatiquement quand une dépendance change.
+
+| Passage | `pip install` Lint / Tests 3.11 / Tests 3.12 | Remarque |
+|---|---|---|
+| Sans cache (run de l'étape 10) | 4 s / 4 s / 3 s | tous les paquets téléchargés (`Downloading …`) |
+| 1er passage avec cache | 4 s / 4 s / 2 s | cache absent → créé en fin de job (`Cache saved`) ; Tests 3.12 profite déjà du cache créé par Lint (même version de Python) |
+| 2e passage (relance) | 3 s / 2 s / 3 s | `Cache restored successfully`, paquets lus en local (`Using cached …`) |
+
+![Cache restauré au second passage](docs/1c-etape11-cache.png)
+
+**Analyse.** Le cache fonctionne (restauration confirmée dans les logs), mais le gain est faible ici, de l'ordre d'une seconde : le projet n'a que 6 dépendances directes, légères et déjà distribuées en paquets précompilés, et la restauration du cache (~15 Mo) coûte elle-même 1 à 2 s. Les mesures sont à la seconde près et varient d'un runner à l'autre. Le cache deviendra rentable quand les dépendances grossiront (bibliothèques lourdes, compilation) : il évite aussi de dépendre de la disponibilité de PyPI à chaque exécution.
+
+**Étape 12 · Pipeline obligatoire.** Dans le ruleset `protection-main` : **Require status checks to pass** avec les checks `Lint (ruff)`, `Tests (Python 3.11)` et `Tests (Python 3.12)`, et **Require branches to be up to date before merging**. Une PR ne peut donc être fusionnée que si le pipeline est vert **sur le code à jour de `main`** : on évite qu'une branche testée sur une ancienne base casse `main` une fois fusionnée.
+
+![Checks obligatoires dans le ruleset](docs/1c-etape12-ruleset.png)
+
+Vérification : la PR #6 casse volontairement `test_health`. Les tests échouent, la PR est bloquée et le bouton de fusion est grisé (PR fermée ensuite sans fusion).
+
+_Capture de la PR #6 bloquée : à ajouter (`docs/1c-etape12-pr-bloquee.png`)._
+
+**Étape 13 · Badge et annulation des exécutions obsolètes.** Badge CI en haut du README : l'état du pipeline sur `main` est visible dès l'arrivée sur le dépôt. Bloc `concurrency` (`group: ci-${{ github.ref }}`, `cancel-in-progress: true`) : si un nouveau commit est poussé sur une branche alors qu'un pipeline tourne encore pour le précédent, celui-ci est annulé, ce qui économise des minutes de runner et donne plus vite le résultat utile.
+
+![Badge CI dans le README](docs/1c-etape13-badge.png)
+
+![Bloc concurrency dans ci.yml](docs/1c-etape13-concurrency.png)
+
+### Bonus · Hook pre-commit
+`.pre-commit-config.yaml` lance `ruff` (même version 0.7.4 que le projet) avant chaque commit, après `pip install pre-commit` puis `pre-commit install`. Testé : un commit contenant un import inutilisé est refusé localement (`F401 'os' imported but unused`) avant même d'atteindre GitHub. L'erreur est détectée en moins d'une seconde au lieu d'attendre le pipeline.
 
 ## Jour 2 – Build, versionnement et déploiement continu
 

@@ -31,7 +31,7 @@ Commit `test: push direct interdit` sur `main` puis `git push` : refus `GH013: R
 ### Pull Request « priorite » (PR #2)
 - Branche `feat/priorite-taches`, commits conventionnels : `feat: ajout du champ priorite`, `test: priorite par defaut, explicite et invalide refusee (400)`.
 - Champ `priority` (`basse`, `normale`, `haute`, défaut `normale`) ; valeur invalide → 400. 3 tests ajoutés, 9 tests au vert, `ruff check .` OK.
-- Revue : faute de binôme, relecture en commentaire par l'auteur ; la PR est restée bloquée tant que la conversation n'était pas résolue, puis a été fusionnée.
+- Revue : relecture avec commentaire par **Loupox78**, collaborateur du dépôt (« Relu et valider, test ok. »). Un premier commentaire de l'auteur avait ouvert une discussion : la PR est restée bloquée tant qu'elle n'était pas résolue (règle « conversation resolution »), puis a été fusionnée.
 
 - Durée du pipeline avant / après cache : `pip install` ≈ 3-4 s sans cache, 2-4 s au 1er passage avec cache, 2-3 s au 2e passage ; job complet ≈ 10 s dans tous les cas (détail et analyse dans la section TP 1C).
 - Difficultés rencontrées :

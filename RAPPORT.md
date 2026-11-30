@@ -41,6 +41,31 @@ Commit `test: push direct interdit` sur `main` puis `git push` : refus `GH013: R
   - Le premier commit (import du code de départ) porte par erreur le message `test: priorite ...` ; non corrigé car cela exigerait un push forcé sur `main`, justement interdit.
   - Revue de PR d'abord laissée « en attente » (pending) : il faut cliquer sur « Submit review » pour qu'elle soit publiée.
 
+### TP 1B · Premier pipeline d'intégration continue (PR #4)
+
+**Workflow** `.github/workflows/ci.yml` : déclenché sur `push` vers `main` et sur les PR vers `main` ; un job `test` (ubuntu-latest, Python 3.12) qui installe les dépendances, lance `ruff check .` puis `pytest --junitxml=rapport-tests.xml`. Permissions limitées à `contents: read` (le pipeline n'a besoin que de lire le code).
+
+**Mesures du premier run (sans cache)**
+
+| Mesure | Durée |
+|---|---|
+| Durée totale du job `test` | ≈ 11 s |
+| Étape `pip install -r requirements-dev.txt` | ≈ 6 s (plus de la moitié du job) |
+| `ruff check .` / `pytest` | < 1 s chacun |
+
+**Échec volontaire** : `test_health` modifié pour attendre `"ko"`, commit poussé. La PR #4 affiche une croix rouge ; dans les logs, l'étape `Run pytest` échoue avec la ligne :
+
+```text
+FAILED tests/test_tasks.py::test_health - AssertionError: assert 'ok' == 'ko'
+========================= 1 failed, 8 passed in 0.12s ==========================
+```
+
+La modification a ensuite été annulée par `git revert HEAD` (pas de réécriture d'historique) et le pipeline est repassé au vert.
+
+**Combien de temps entre le push et la connaissance de l'échec ?** Environ **21 s** (push à 13:39:48 UTC, résultat en échec à 13:40:09 UTC) : ~8 s pour que GitHub démarre le run, ~12 s d'exécution du job.
+
+**Pourquoi cette durée est importante pour l'équipe ?** Plus le retour est rapide, plus l'erreur est corrigée tant que le développeur a encore le contexte en tête, sans être passé à autre chose ni avoir bâti d'autres changements par-dessus. Un retour en quelques secondes ou minutes permet de bloquer le défaut au stade de la PR, avant qu'il n'atteigne `main` puis la production (cause des deux incidents du mois dernier). Si le pipeline devenait lent, les développeurs attendraient moins volontiers son résultat ou regrouperaient leurs changements, ce qui retarderait la détection et compliquerait l'identification de la cause : d'où l'intérêt du cache et de la parallélisation (TP 1C).
+
 ## Jour 2 – Build, versionnement et déploiement continu
 
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)

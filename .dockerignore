@@ -1,0 +1,18 @@
+# Exclusions demandées par le TP
+.git
+.venv
+tests
+*.db
+
+# Inutiles dans l'image (et parfois volumineux)
+.github
+docs
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+rapport-tests.xml
+Dockerfile*
+.dockerignore
+.pre-commit-config.yaml
+RAPPORT.md

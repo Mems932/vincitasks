@@ -116,6 +116,64 @@ Vérification : la PR #6 casse volontairement `test_health`. Les checks obligato
 
 ## Jour 2 – Build, versionnement et déploiement continu
 
+Approbateurs de l'environnement `production` : **Loupox78** et **ERM-ops** (collaborateurs du dépôt).
+
+### TP 2A · Construire et publier l'image (PR #11)
+
+**Étape 1 · Dockerfile** (`Dockerfile`, `.dockerignore`)
+
+| Exigence | Mise en œuvre |
+|---|---|
+| Multi-stage | étape `build` : `pip install --prefix=/install -r requirements.txt` ; l'image finale ne fait que `COPY --from=build /install /usr/local` (pas de cache pip ni d'outils de build) |
+| Image de base | `python:3.12-slim` pour les deux étapes |
+| Non root | `useradd --uid 10001` puis `USER 10001` : une faille dans l'application ne donne pas les droits root dans le conteneur |
+| Serveur | `gunicorn -b 0.0.0.0:8000 wsgi:app` (serveur de production, pas le serveur de développement Flask) |
+| Version | `ARG APP_VERSION` recopié dans `ENV APP_VERSION`, renvoyé par `/health` |
+| Base SQLite | `VINCITASKS_DB=/tmp/vincitasks.db` (dossier inscriptible par l'utilisateur non root) |
+| HEALTHCHECK | appel de `/health` toutes les 30 s ; l'image slim n'ayant pas `curl`, le test utilise `python -c "urllib.request.urlopen(...)"` |
+| Cache des couches | `requirements.txt` copié et installé **avant** le code : modifier le code ne réinstalle pas les dépendances |
+
+`.dockerignore` exclut `.git`, `.venv`, `tests`, `*.db`, ainsi que `.github`, `docs`, les caches Python et le rapport : le contexte de build est plus petit et aucun fichier inutile ou sensible n'entre dans l'image.
+
+**Étape 2 · Test en local**
+
+```text
+docker build --build-arg APP_VERSION=0.0.1-local -t vincitasks:local .
+curl http://localhost:8000/health   → {"status":"ok","version":"0.0.1-local"}
+docker exec vt id                   → uid=10001(vincitasks) gid=10001(vincitasks)
+```
+
+Le HEALTHCHECK passe à l'état `healthy`, et l'écriture d'une tâche en base fonctionne avec l'utilisateur non root.
+
+![Test local : /health et utilisateur non root](docs/2a-etape2-test-local.png)
+
+**Taille des images**
+
+| Image | Base | Taille sur disque | Taille compressée (téléchargée) |
+|---|---|---|---|
+| `vincitasks:local` | `python:3.12-slim` | **196 MB** | **47,3 MB** |
+| `vincitasks:full` | `python:3.12` | 1,62 GB | 416 MB |
+
+L'image slim est **environ 8 à 9 fois plus légère**. L'image complète embarque un système Debian complet (compilateurs, en-têtes, outils) inutile à l'exécution. L'image slim se télécharge et démarre plus vite, coûte moins en stockage et réduit la surface d'attaque, avec moins de paquets donc moins de vulnérabilités potentielles.
+
+![Comparaison des tailles](docs/2a-etape2-tailles.png)
+
+**Étape 3 · Publication depuis le pipeline** (`.github/workflows/cd.yml`)
+- Déclenché sur `push` dans `main` et sur les tags `v*.*.*`.
+- Permissions : `permissions: {}` au niveau du workflow, puis le job `image` ne reçoit que `contents: read` et `packages: write`.
+- `docker/setup-buildx-action@v3`, connexion à `ghcr.io` avec `secrets.GITHUB_TOKEN` (jeton éphémère fourni par GitHub, aucun secret en clair), tags calculés par `docker/metadata-action@v5` (`type=sha`, `type=semver,pattern={{version}}`), build et push par `docker/build-push-action@v6` avec `APP_VERSION=${{ steps.meta.outputs.version }}`.
+- Cache de build `cache-from: type=gha` / `cache-to: type=gha,mode=max` : au second build, les couches de dépendances sont `CACHED` et l'étape de build passe de **17 s à 12 s**.
+
+**Étape 4 · Première version**
+
+Tag `v1.0.0` poussé : le pipeline publie `ghcr.io/mems932/vincitasks` avec les tags `1.0.0`, `sha-b5d5c46` et `latest`. Package public, téléchargé et lancé en local : `/health` renvoie `"version":"1.0.0"`.
+
+**Digest de l'image 1.0.0** : `sha256:5d24d7a9c8550288e86dd9ba76807fa77c9ca25ad4cbad6ac2acc534ad4427e0`
+
+![Package GHCR et ses tags](docs/2a-etape4-package.png)
+
+**Tag ou digest ?** Un tag (`1.0.0`, `latest`) est une étiquette lisible et **mobile** : on peut la republier pour la faire pointer vers une autre image. Le digest (`sha256:…`) est l'empreinte du contenu de l'image : il est **immuable**, garantit qu'on déploie exactement l'image testée, et c'est pourquoi on déploie par digest.
+
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
 ## Jour 4 – DAST, non-régression, performance du pipeline

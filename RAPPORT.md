@@ -226,6 +226,55 @@ Aucun secret en clair : l'authentification à GHCR utilise `GITHUB_TOKEN`, jeton
 
 La durée totale du run (≈ 14 min) correspond presque entièrement à l'attente de l'approbation humaine. L'automatisation elle-même prend moins d'une minute.
 
+### TP 2C · Release versionnée et retour arrière (PR #15)
+
+**Étape 8 · Release automatique.** Le job `release` de `cd.yml` ne s'exécute que sur les tags (`if: startsWith(github.ref, 'refs/tags/v')`), **après** la production (`needs: deploy-production`), avec la seule permission `contents: write`. Il lance `gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag`. Une release n'est donc publiée que pour une version **réellement déployée et validée en production**.
+
+Tag `v1.1.0` poussé : image publiée, recette, approbation de la production par **Loupox78**, puis release **v1.1.0** créée automatiquement par `github-actions`, avec des notes générées à partir des PR fusionnées (#12 à #15).
+
+![Pipeline v1.1.0 : image, recette, production, release](docs/2c-etape8-pipeline-v1.1.0.png)
+
+![Release v1.1.0 générée automatiquement](docs/2c-etape8-release-v1.1.0.png)
+
+**Pourquoi un incrément mineur (1.0.0 → 1.1.0) ?** Avec le versionnement sémantique `MAJEUR.MINEUR.CORRECTIF` :
+- le champ `priorite` est une **fonctionnalité ajoutée** : nouveau champ en réponse et nouveau paramètre **facultatif** à la création, avec une valeur par défaut `normale` ;
+- elle est **rétrocompatible** : un client existant qui n'envoie pas `priority` continue de fonctionner à l'identique, et aucune route ni aucun champ existant n'est supprimé ou modifié ;
+- une fonctionnalité nouvelle et compatible relève donc du **MINEUR**. Ce n'est pas un CORRECTIF, car il ne s'agit pas d'une correction de bug, ni un MAJEUR, car rien n'est cassé pour les clients.
+
+_Remarque de traçabilité :_ dans ce dépôt, le tag `v1.0.0` a été posé après la fusion du Jour 1, si bien que le champ `priorite` est déjà présent dans l'image 1.0.0. Les changements effectivement livrés entre 1.0.0 et 1.1.0 (`v1.0.0...v1.1.0`) sont le déploiement continu, la release automatique et le retour arrière : de nouvelles capacités **sans aucun changement incompatible de l'API**, ce qui correspond aussi à un incrément mineur.
+
+**Étape 9 · Workflow de retour arrière** (`.github/workflows/rollback.yml`, « Rollback production »)
+- Déclenché manuellement (`workflow_dispatch`) avec une entrée **obligatoire** `version`.
+- Job dans l'environnement **`production`** : même approbation obligatoire qu'un déploiement normal (Loupox78 ou ERM-ops, sans auto-approbation ni contournement).
+- Vérifie le format `X.Y.Z`. L'entrée passe par une variable d'environnement, jamais directement dans le script, ce qui évite les injections.
+- Tire `ghcr.io/mems932/vincitasks:<version>` et **échoue explicitement** si l'image n'existe pas (`::error::L'image … n'existe pas`).
+- Résout le tag en **digest** puis déploie par digest, lance le test de fumée sur la version demandée et écrit un résumé.
+- Permissions : `contents: read` et `packages: read`.
+
+**Étape 10 · Exercice d'incident** : la 1.1.0 est déclarée défectueuse, retour à la 1.0.0.
+
+| Jalon | Heure (Paris) |
+|---|---|
+| 1. Décision de revenir à 1.0.0, lancement de « Rollback production » avec `1.0.0` | **14:54:22** |
+| Approbation par Loupox78, démarrage du job | 14:55:25 |
+| 3. Test de fumée réussi (`"version":"1.0.0"`) | **14:55:36** |
+
+![Retour arrière en attente d'approbation](docs/2c-etape10-rollback-attente.png)
+
+![Retour arrière réussi](docs/2c-etape10-rollback-succes.png)
+
+![Résumé : version 1.0.0 restaurée, approuvée par Loupox78](docs/2c-etape10-rollback-resume.png)
+
+L'image restaurée est `sha256:5d24d7a9…`, **exactement le digest de la 1.0.0** relevé au TP 2A : on est certain d'avoir remis en production le même binaire qu'avant.
+
+**Temps de restauration mesuré : 74 s.**
+- 63 s d'**attente de l'approbation humaine** (85 % du total) ;
+- 11 s d'**exécution** : tirage de l'image en 3 s, déploiement en 2 s, test de fumée en 2 s.
+
+**Deux idées pour le réduire :**
+1. **Raccourcir l'attente d'approbation**, qui représente l'essentiel du temps. On peut désigner une astreinte d'approbateurs toujours disponibles et notifiés immédiatement (Slack ou téléphone plutôt qu'un e-mail), ou réserver aux retours arrière un environnement `production-rollback` qui demande une approbation allégée, avec un seul approbateur parmi l'équipe d'astreinte. En effet, revenir à une version **déjà validée en production** est moins risqué que livrer du nouveau code.
+2. **Supprimer le temps de déploiement visible** : garder la version précédente déjà tirée ou déjà démarrée à côté de la nouvelle, en **blue/green**, pour que le retour arrière se réduise à une bascule du trafic quasi instantanée. On peut aussi l'**automatiser** : si le test de fumée ou la supervision détecte une régression juste après un déploiement, le pipeline relance de lui-même la version précédente, sans attendre qu'une personne prenne la décision.
+
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
 ## Jour 4 – DAST, non-régression, performance du pipeline

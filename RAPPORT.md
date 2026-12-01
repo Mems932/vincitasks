@@ -174,6 +174,58 @@ Tag `v1.0.0` poussé : le pipeline publie `ghcr.io/mems932/vincitasks` avec les 
 
 **Tag ou digest ?** Un tag (`1.0.0`, `latest`) est une étiquette lisible et **mobile** : on peut la republier pour la faire pointer vers une autre image. Le digest (`sha256:…`) est l'empreinte du contenu de l'image : il est **immuable**, garantit qu'on déploie exactement l'image testée, et c'est pourquoi on déploie par digest.
 
+### TP 2B · Déploiement continu en recette et en production (PR #13)
+
+**Étape 5 · Environnements**
+
+| Environnement | Règles de protection | Justification |
+|---|---|---|
+| `recette` | aucune approbation ; déploiements autorisés depuis `main` et les tags `v*` | la recette doit recevoir chaque version sans attendre, pour tester au plus tôt |
+| `production` | **Required reviewers : Loupox78 et ERM-ops** ; **Prevent self-review** activé ; **contournement par les administrateurs désactivé** ; déploiements autorisés depuis `main` et les tags `v*` | une mise en production doit être validée par une autre personne que celle qui l'a déclenchée, sans exception (même pour l'administrateur du dépôt) ; une branche de travail ne peut jamais atteindre la production |
+
+![Règles de l'environnement production](docs/2b-etape5-production.png)
+
+**Étape 6 · Jobs de déploiement**
+- `.gitattributes` (`*.sh text eol=lf`) : les scripts restent en LF même s'ils sont édités sous Windows, sinon `bash` échoue sur le runner Linux.
+- `scripts/deploy.sh` remplace le conteneur de l'environnement, et `scripts/smoke-test.sh` interroge `/health` (20 essais) puis **échoue si la version n'est pas celle attendue**. Testé en local : succès avec la bonne version, `exit 1` avec une mauvaise.
+- Le job `image` expose `version` et `image`, la référence immuable `ghcr.io/mems932/vincitasks@sha256:…`, calculée avec `${GITHUB_REPOSITORY,,}` (minuscules) et la sortie `digest` de `build-push-action`.
+- `deploy-recette` (`needs: image`, `environment: recette`) puis `deploy-production` (`needs: [image, deploy-recette]`, `environment: production`) : connexion à GHCR, **déploiement par digest**, test de fumée sur la version. La production écrit un résumé dans `$GITHUB_STEP_SUMMARY` (image, version, commit, auteur).
+
+**Permissions par job** (`permissions: {}` au niveau du workflow) :
+
+| Job | Permissions | Pourquoi |
+|---|---|---|
+| `image` | `contents: read`, `packages: write` | lire le code, publier l'image |
+| `deploy-recette` / `deploy-production` | `contents: read`, `packages: read` | lire les scripts de déploiement (checkout), tirer l'image |
+
+Aucun secret en clair : l'authentification à GHCR utilise `GITHUB_TOKEN`, jeton éphémère limité au run.
+
+**Pourquoi déployer par digest ?** Le tag `sha-44a7a1d` ou `1.0.0` pourrait être republié entre la recette et la production. Le digest garantit que la production reçoit **exactement** l'image validée en recette : dans le run, recette et production déploient toutes deux `sha256:dc96ce7e…`.
+
+**Étape 7 · Processus complet** (run CD #4, fusion de la PR #13)
+
+1. `Construire et publier l'image` (33 s), puis `Déployer en recette` (12 s, test de fumée OK).
+2. Le pipeline **s'arrête** devant la production : « production require an approval to start deploying changes ». L'auteur (`Mems932`) ne peut pas approuver lui-même (`Prevent self-review`).
+
+![Attente d'approbation avant la production](docs/2b-etape7-attente-approbation.png)
+
+3. **Approbation par Loupox78**, puis déploiement en production et test de fumée réussis.
+
+![Pipeline complet : image, recette, production](docs/2b-etape7-pipeline-complet.png)
+
+4. Résumé de déploiement écrit par le job de production :
+
+![Résumé du déploiement en production](docs/2b-etape7-resume-deploiement.png)
+
+| Élément | Valeur |
+|---|---|
+| Image | `ghcr.io/mems932/vincitasks@sha256:dc96ce7e3cf7feae4a3ee53dd355fc566a2793b443b3a1e8cdee66efc260b407` |
+| Version | `sha-44a7a1d` |
+| Commit | `44a7a1d10b2879de069573ea5dd5e4f137ff11b5` |
+| Approbateur | Loupox78 |
+
+La durée totale du run (≈ 14 min) correspond presque entièrement à l'attente de l'approbation humaine. L'automatisation elle-même prend moins d'une minute.
+
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
 ## Jour 4 – DAST, non-régression, performance du pipeline

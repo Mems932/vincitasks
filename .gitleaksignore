@@ -1,0 +1,5 @@
+# Secrets historiques RÉVOQUÉS : ils restent dans l'historique Git mais ne sont plus valides.
+# Seules les empreintes (champ Fingerprint de gitleaks) de secrets révoqués peuvent figurer ici.
+
+# STORAGE_SECRET_ACCESS_KEY (app/config.py, code de départ) – révoqué le 2026-12-02
+f92121aa3e1ffc16bfc6072745221bd1bf70b018:app/config.py:generic-api-key:10

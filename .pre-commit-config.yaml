@@ -1,6 +1,12 @@
-# Bonus TP Jour 1 : lance ruff avant chaque commit (même version que requirements-dev.txt).
-# Installation : pip install pre-commit  puis  pre-commit install
+# Hooks exécutés avant chaque commit (installation : pip install pre-commit  puis  pre-commit install)
 repos:
+  # Jour 3 : bloque tout secret avant même qu'il n'entre dans l'historique Git
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks-docker   # variante Docker du hook officiel (binaire local bloqué par la politique Windows)
+
+  # Bonus Jour 1 : analyse de style (même version que requirements-dev.txt)
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.7.4
     hooks:

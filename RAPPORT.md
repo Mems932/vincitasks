@@ -391,4 +391,20 @@ Les noms des jobs `Lint (ruff)` et `Tests (Python 3.x)` sont conservés, car ce 
 
 `.github/dependabot.yml` : mises à jour **hebdomadaires** pour trois écosystèmes. Chacun a son préfixe de commit conventionnel : `pip` (`chore(deps)`), `github-actions` (`chore(ci)`) et `docker` (`chore(docker)`).
 
+Dès la fusion, Dependabot a ouvert **11 PR**. Conformément au TP, elles ne sont **pas fusionnées** pour l'instant.
+
+![PR ouvertes par Dependabot](docs/3a-etape6-dependabot.png)
+
+| Écosystème | PR ouvertes | Observations |
+|---|---|---|
+| `pip` (5) | flask 3.0.3 → 3.1.3, jinja2 3.1.4 → 3.1.6, requests 2.31.0 → 2.34.2, pyyaml 6.0.2 → 6.0.4, pytest 8.3.3 → 9.2.0 | flask, jinja2 et requests **corrigent des vulnérabilités connues** (confirmé par `pip-audit -r requirements.txt` : 25 vulnérabilités dans 4 paquets). Ces PR relèvent de la règle R3 et sont **prioritaires** |
+| `github-actions` (5) | checkout 4 → 7, setup-python 5 → 7, upload-artifact 4 → 7, docker/login-action 3 → 4, docker/metadata-action 5 → 6 | Dependabot met à jour **les SHA épinglés et le commentaire de version**. Ce sont des **versions majeures** : à relire (notes de version) et à valider par la CI une par une |
+| `docker` (1) | `python:3.12-slim` → `3.15-slim` | changement de version de Python : à tester, car la matrice CI couvre 3.11 et 3.12 seulement |
+
+**Observations :**
+- **werkzeug 3.0.3 est vulnérable** (8 avis `pip-audit`, corrigés à partir de 3.0.6), mais **aucune PR** n'a été ouverte pour lui. Par défaut, Dependabot limite à **5 PR ouvertes par écosystème** (`open-pull-requests-limit`), et le quota `pip` est atteint. Une vulnérabilité peut donc rester sans PR : il faut compléter Dependabot par un **audit bloquant en CI** (pip-audit, partie suivante du TP), ou grouper les mises à jour (`groups:`).
+- Chaque PR Dependabot passe par la **même chaîne de contrôle** que le code : PR obligatoire, CI (lint, tests 3.11/3.12), gitleaks. Aucune n'est fusionnée automatiquement.
+
+**Scan complet de l'historique** : lancé à la demande (`workflow_dispatch`) après fusion, avec gitleaks 8.30.1 et le `.gitleaksignore`, il est **vert**. Seuls les secrets révoqués et documentés sont ignorés.
+
 ## Jour 4 – DAST, non-régression, performance du pipeline

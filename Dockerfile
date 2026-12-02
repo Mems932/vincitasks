@@ -17,8 +17,12 @@ ENV APP_VERSION=${APP_VERSION} \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Utilisateur non root dédié (UID 10001)
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin vincitasks
+# Correctifs de sécurité Debian de l'image de base (ex. CVE-2026-124851 sur libzstd1),
+# puis utilisateur non root dédié (UID 10001)
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin vincitasks
 
 # Dépendances issues de l'étape build, puis le code
 COPY --from=build /install /usr/local

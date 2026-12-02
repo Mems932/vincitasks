@@ -45,6 +45,8 @@ jobs:
           echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_OUTPUT"
 
       - name: Déployer la version demandée (par digest)
+        env:
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}   # secret de l'environnement production
         run: bash scripts/deploy.sh production "${{ steps.pull.outputs.image }}"
 
       - name: Test de fumée

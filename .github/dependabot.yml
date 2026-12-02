@@ -1,0 +1,26 @@
+# Mises à jour automatiques des dépendances (PR hebdomadaires)
+version: 2
+updates:
+  # Dépendances Python (requirements.txt, requirements-dev.txt)
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+
+  # Actions GitHub (met aussi à jour les SHA épinglés)
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(ci)"
+
+  # Image de base du Dockerfile
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(docker)"

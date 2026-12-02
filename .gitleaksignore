@@ -1,0 +1,12 @@
+# Secrets historiques RÉVOQUÉS : ils restent dans l'historique Git mais ne sont plus valides.
+# Seules les empreintes (champ Fingerprint de gitleaks) de secrets révoqués peuvent figurer ici.
+
+# STORAGE_SECRET_ACCESS_KEY (app/config.py, code de départ) – révoqué le 2026-12-02
+f92121aa3e1ffc16bfc6072745221bd1bf70b018:app/config.py:generic-api-key:10
+
+# STORAGE_ACCESS_KEY_ID (identifiant de la même clé, app/config.py ligne 9) – révoqué le 2026-12-02
+f92121aa3e1ffc16bfc6072745221bd1bf70b018:app/config.py:aws-access-token:9
+
+# Même identifiant révoqué, cité en entier dans RAPPORT.md (analyse de l'étape 1) puis masqué – 2026-12-02
+568cf24417a14821368dbf9bccd10c7e1493ae2f:RAPPORT.md:aws-access-token:303
+568cf24417a14821368dbf9bccd10c7e1493ae2f:RAPPORT.md:aws-access-token:306

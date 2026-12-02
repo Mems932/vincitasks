@@ -279,7 +279,7 @@ L'image restaurée est `sha256:5d24d7a9…`, **exactement le digest de la 1.0.0*
 
 ### TP 3A · Chasse aux secrets et durcissement
 
-**Étape 1 · Inventaire des secrets**
+#### Étape 1 · Inventaire des secrets
 
 `gitleaks git -v` (gitleaks 8.30.1), lancé à la racine du dépôt, analyse **les 29 commits de l'historique** :
 
@@ -308,7 +308,7 @@ bandit signale aussi B104 (écoute sur `0.0.0.0` dans `wsgi.py`), B608 (injectio
 
 Il faut donc les deux : gitleaks pour l'historique et les formats connus, bandit pour le code Python.
 
-**Étape 2 · Procédure de remédiation (si ces secrets étaient réels)**
+#### Étape 2 · Procédure de remédiation
 
 Principe : **un secret publié est compromis**, même s'il a été supprimé. La priorité est de **le rendre inutilisable**, pas de le cacher.
 

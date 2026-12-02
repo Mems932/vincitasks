@@ -433,7 +433,13 @@ Le SBOM CycloneDX 1.6 recense **104 composants** (paquets Debian de l'image de b
 
 #### Étape 8 · Rendre les contrôles obligatoires
 
-Les jobs `Secrets (gitleaks)`, `Bandit`, `SCA (pip-audit, Trivy)` et `Image (Trivy, SBOM)` sont ajoutés aux **status checks requis** du ruleset `protection-main`, en plus de `Lint (ruff)` et des deux jobs de tests. `SAST (Semgrep)` n'est pas requis : il est non bloquant par conception.
+Les jobs `Secrets (gitleaks)`, `Bandit`, `SCA (pip-audit, Trivy)` et `Image (Trivy, SBOM)` sont ajoutés aux **status checks requis** du ruleset `protection-main`, en plus de `Lint (ruff)` et des deux jobs de tests. `SAST (Semgrep)` n'est pas requis : il est non bloquant par conception. La branche doit aussi être à jour avec `main`, et personne ne peut contourner les règles (bypass vide).
+
+![Checks obligatoires du ruleset de main](docs/3b-etape8-checks-obligatoires.png)
+
+**Preuve du blocage** : une PR de démonstration (#33, modification sans effet du README) a été ouverte après l'activation. La CI et gitleaks passent, mais `Bandit`, `SCA` et `Image` échouent : la PR est **BLOCKED** et ne peut pas être fusionnée. Elle a ensuite été fermée sans fusion.
+
+![PR #33 bloquée par les contrôles de sécurité](docs/3b-etape8-pr-bloquee.png)
 
 **Lancé sur le code actuel, le workflow échoue**, comme attendu : 3 jobs bloquants sont en échec.
 

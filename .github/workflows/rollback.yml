@@ -21,7 +21,9 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Vérifier le format de la version
         run: |
@@ -29,7 +31,7 @@ jobs:
             echo "::error::Version invalide : '$VERSION' (format attendu : X.Y.Z)"; exit 1
           fi
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -47,7 +49,8 @@ jobs:
       - name: Déployer la version demandée (par digest)
         env:
           SECRET_KEY: ${{ secrets.SECRET_KEY }}   # secret de l'environnement production
-        run: bash scripts/deploy.sh production "${{ steps.pull.outputs.image }}"
+          IMAGE: ${{ steps.pull.outputs.image }}
+        run: bash scripts/deploy.sh production "$IMAGE"
 
       - name: Test de fumée
         run: bash scripts/smoke-test.sh "$VERSION"

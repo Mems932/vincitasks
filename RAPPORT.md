@@ -362,6 +362,10 @@ Corrections apportées :
 - l'identifiant est masqué dans le rapport (`AKIAZ7…0001`) ;
 - **`.gitleaksignore`** liste les **empreintes** (champ `Fingerprint`) des seuls secrets **révoqués**, chacune avec un commentaire qui précise la date de révocation (2026-12-02). Un secret nouveau, ou non révoqué, continue donc de faire échouer le job.
 
+Après correction, le job passe au vert :
+
+![Job gitleaks au vert après correction](docs/3a-etape4-gitleaks-ci-succes.png)
+
 **Hook pre-commit** : `.pre-commit-config.yaml` contient le hook officiel gitleaks, avant ruff. Sur ce poste, Windows (Smart App Control) bloque le binaire que pre-commit télécharge : on utilise donc la variante officielle **`gitleaks-docker`** du même dépôt, et pre-commit est lancé avec `python -m pre_commit`. Test : un commit contenant un faux jeton `ghp_` suivi de 36 caractères est **refusé** (`Detect hardcoded secrets… Failed`, règle `github-pat`), et aucun commit n'est créé.
 
 ![Commit refusé par le hook gitleaks](docs/3a-etape4-precommit-refus.png)

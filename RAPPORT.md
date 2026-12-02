@@ -277,4 +277,65 @@ L'image restaurée est `sha256:5d24d7a9…`, **exactement le digest de la 1.0.0*
 
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
+### TP 3A · Chasse aux secrets et durcissement
+
+**Étape 1 · Inventaire des secrets**
+
+`gitleaks git -v` (gitleaks 8.30.1), lancé à la racine du dépôt, analyse **les 29 commits de l'historique** :
+
+| Fichier et ligne | Règle gitleaks | Vrai secret ou faux positif ? | Justification |
+|---|---|---|---|
+| `app/config.py:10` (commit `f92121a`) | `generic-api-key` | **Vrai secret** | `STORAGE_SECRET_ACCESS_KEY` : clé d'accès secrète au stockage, chaîne aléatoire de 40 caractères à forte entropie (5,13). Elle donnerait accès aux données stockées. Elle est présente depuis le premier commit et publiée dans un dépôt public. |
+
+![gitleaks : 1 secret trouvé dans l'historique](docs/3a-etape1-gitleaks.png)
+
+`bandit -r app wsgi.py` : 2 alertes **B105** (`hardcoded_password_string`).
+
+| Alerte bandit | Emplacement | Analyse |
+|---|---|---|
+| B105 | `app/config.py:8` `SECRET_KEY = "vinci-super-secret-key-2026"` | **vrai secret** : clé de signature Flask (sessions, cookies), lisible et devinable |
+| B105 | `app/config.py:10` `STORAGE_SECRET_ACCESS_KEY = "u7Kp…9Pq"` | **vrai secret** : le même que celui trouvé par gitleaks |
+
+bandit signale aussi B104 (écoute sur `0.0.0.0` dans `wsgi.py`), B608 (injection SQL dans `/tasks/search`) et B506 (`yaml.load` non sûr dans `/tasks/import`). Ces trois alertes ne concernent pas les secrets et seront traitées dans la suite du jour 3.
+
+![bandit : alertes B105](docs/3a-etape1-bandit.png)
+
+À noter : `STORAGE_ACCESS_KEY_ID = "AKIAZ7VINCITASKS0001"` n'est détectée par **aucun** des deux outils. C'est pourtant un identifiant de clé : seul, il ne donne pas accès, mais il doit être révoqué avec la clé secrète associée.
+
+**Les deux outils trouvent-ils les mêmes choses ? Non, ils sont complémentaires :**
+- **gitleaks** recherche des **formes de secrets** (expressions régulières par fournisseur et entropie) dans **tout l'historique Git** et dans tous les types de fichiers. Il trouve la clé à forte entropie, mais il ignore `SECRET_KEY`, dont l'entropie est trop faible, et `AKIAZ7VINCITASKS0001`, qui ne respecte pas le format exact d'une clé AWS (`[A-Z2-7]{16}`).
+- **bandit** est un analyseur **de code Python** : il repère une **chaîne littérale affectée à une variable dont le nom évoque un mot de passe ou une clé**, sans regarder la valeur. Il trouve donc `SECRET_KEY`, mais il ne voit **que le code actuel**, ni l'historique ni les fichiers non Python, et produit plus de faux positifs (n'importe quelle variable nommée `…_KEY`).
+
+Il faut donc les deux : gitleaks pour l'historique et les formats connus, bandit pour le code Python.
+
+**Étape 2 · Procédure de remédiation (si ces secrets étaient réels)**
+
+Principe : **un secret publié est compromis**, même s'il a été supprimé. La priorité est de **le rendre inutilisable**, pas de le cacher.
+
+1. **Révoquer et remplacer immédiatement** (dans l'heure, et au plus tard sous 24 h d'après la règle R1 de la PSSI) :
+   - désactiver puis supprimer la clé de stockage (`STORAGE_ACCESS_KEY_ID` et sa clé secrète) chez le fournisseur, et en créer une nouvelle ;
+   - générer une nouvelle `SECRET_KEY` Flask : toutes les sessions et tous les cookies signés avec l'ancienne deviennent invalides, et les utilisateurs devront se reconnecter.
+2. **Stocker les nouveaux secrets dans un coffre** (secrets d'environnement GitHub, ou un gestionnaire de secrets dédié selon la règle R7), jamais dans le code, puis **redéployer** l'application pour qu'elle les utilise.
+3. **Prévenir**, dans cet ordre :
+   - le **RSSI** (incident de sécurité, traçabilité PSSI) ;
+   - le **responsable du service** concerné (propriétaire du stockage) et l'**équipe d'astreinte** ;
+   - le **DPO** si des données personnelles ont pu être lues, car une notification à la CNIL sous 72 h peut s'imposer (RGPD) ;
+   - l'**équipe de développement**, pour expliquer la cause et la correction.
+4. **Vérifier qu'aucun usage frauduleux n'a eu lieu**, sur toute la période d'exposition (du premier commit `f92121a` jusqu'à la révocation) :
+   - **journaux d'accès du fournisseur de stockage** : appels faits avec la clé exposée, adresses IP inhabituelles, volumes de téléchargement, objets lus, créés ou supprimés ;
+   - **journaux de l'application** : sessions forgées avec l'ancienne `SECRET_KEY`, connexions anormales ;
+   - **facturation** du fournisseur (pic de consommation) et **alertes de secret scanning** de GitHub ;
+   - consigner les résultats, et conserver les preuves au moins 90 jours (règle R10).
+5. **Nettoyer et empêcher la récidive** : retirer les valeurs du code, ajouter gitleaks en CI et en pre-commit, activer la protection des push de GitHub (étapes 3 et 4), puis rédiger un retour d'expérience.
+
+**Faut-il réécrire l'historique Git ?** Non dans notre cas : la **révocation suffit**, et l'historique n'est réécrit que si le secret ne peut pas être révoqué.
+
+| | |
+|---|---|
+| **Avantages** | le secret disparaît du dépôt pour les futurs clones, et les outils de scan ne le signalent plus |
+| **Risques** | `git filter-repo` change les empreintes de **tous** les commits suivants : il faut un **push forcé sur `main`**, interdit par notre ruleset (il faudrait le désactiver temporairement) ; tous les clones, branches et PR ouvertes deviennent incohérents et chaque développeur doit re-cloner ; les liens vers les anciens commits, les tags et les releases sont cassés |
+| **Ce que cela ne résout pas** | le secret **a déjà été publié** : il peut avoir été copié par des clones, des forks, des caches, des robots qui surveillent GitHub en temps réel, ou être encore visible dans d'anciennes PR et vues de commits. Réécrire l'historique **ne révoque rien** : seule la révocation protège réellement |
+
+Les secrets révoqués et laissés dans l'historique sont donc **documentés dans `.gitleaksignore`** (empreinte et date de révocation), pour que la CI reste utile sans masquer de nouveaux secrets.
+
 ## Jour 4 – DAST, non-régression, performance du pipeline

@@ -402,9 +402,77 @@ Dès la fusion, Dependabot a ouvert **11 PR**. Conformément au TP, elles ne son
 | `docker` (1) | `python:3.12-slim` → `3.15-slim` | changement de version de Python : à tester, car la matrice CI couvre 3.11 et 3.12 seulement |
 
 **Observations :**
-- **werkzeug 3.0.3 est vulnérable** (8 avis `pip-audit`, corrigés à partir de 3.0.6), mais **aucune PR** n'a été ouverte pour lui. Par défaut, Dependabot limite à **5 PR ouvertes par écosystème** (`open-pull-requests-limit`), et le quota `pip` est atteint. Une vulnérabilité peut donc rester sans PR : il faut compléter Dependabot par un **audit bloquant en CI** (pip-audit, partie suivante du TP), ou grouper les mises à jour (`groups:`).
+- **werkzeug 3.0.3 est vulnérable** (7 avis `pip-audit` distincts, le premier corrigé en 3.0.6), mais **aucune PR** n'a été ouverte pour lui. Par défaut, Dependabot limite à **5 PR ouvertes par écosystème** (`open-pull-requests-limit`), et le quota `pip` est atteint. Une vulnérabilité peut donc rester sans PR : il faut compléter Dependabot par un **audit bloquant en CI** (pip-audit, partie suivante du TP), ou grouper les mises à jour (`groups:`).
 - Chaque PR Dependabot passe par la **même chaîne de contrôle** que le code : PR obligatoire, CI (lint, tests 3.11/3.12), gitleaks. Aucune n'est fusionnée automatiquement.
 
 **Scan complet de l'historique** : lancé à la demande (`workflow_dispatch`) après fusion, avec gitleaks 8.30.1 et le `.gitleaksignore`, il est **vert**. Seuls les secrets révoqués et documentés sont ignorés.
+
+### TP 3B · Pipeline de sécurité (PR #31)
+
+#### Étape 7 · Compléter `security.yml`
+
+Déclencheurs : `push` sur `main`, `pull_request` vers `main`, `schedule` hebdomadaire (`cron: "0 6 * * 1"`, chaque lundi à 06:00 UTC) et `workflow_dispatch`. Le déclenchement planifié détecte les **nouvelles CVE publiées sur du code qui n'a pas changé** : une dépendance saine aujourd'hui peut devenir vulnérable la semaine prochaine.
+
+Les 5 jobs tournent **en parallèle** (aucun `needs`). Chacun n'a que ses propres permissions, et toutes les actions sont épinglées par SHA, comme au 3A.
+
+| Job | Outil | Configuration | Bloquant ? | Règle PSSI |
+|---|---|---|---|---|
+| `secrets` | gitleaks | historique complet, `.gitleaksignore` | **Oui** | R1 |
+| `sast` | Semgrep (conteneur `semgrep/semgrep`) | `semgrep scan --config p/python --config p/owasp-top-ten --sarif --output semgrep.sarif`, puis `github/codeql-action/upload-sarif@v3` (permission `security-events: write`) | Non (rapport dans Code scanning) | R4 |
+| `bandit` | Bandit | `bandit -r app wsgi.py --severity-level medium` | **Oui** | R4 (moyenne et plus = bloquant) |
+| `sca` | pip-audit et Trivy | `pip-audit -r requirements.txt`, puis Trivy `scan-type: fs`, `severity: HIGH,CRITICAL`, `ignore-unfixed: true`, `exit-code: "1"` | **Oui** | R3 |
+| `image` | Trivy et SBOM | `docker build`, scan de l'image (mêmes seuils), puis SBOM `format: cyclonedx` archivé avec `upload-artifact` (`retention-days: 90`) | **Oui** | R5, R6, R10 |
+
+Choix de conception :
+- dans `sca`, Trivy s'exécute **même si pip-audit a échoué** (`if: success() || failure()`) : un seul passage montre tous les problèmes, au lieu de les découvrir un par un ;
+- dans `image`, le **SBOM est produit et archivé même si l'image est vulnérable**. L'inventaire sert justement à savoir ce qui est livré, et il est d'autant plus utile en cas de vulnérabilité.
+
+Le SBOM CycloneDX 1.6 recense **104 composants** (paquets Debian de l'image de base et bibliothèques Python). Il est conservé **90 jours** : expiration le 2027-03-02, conformément aux règles R6 et R10.
+
+![SBOM archivé 90 jours](docs/3b-etape7-sbom.png)
+
+#### Étape 8 · Rendre les contrôles obligatoires
+
+Les jobs `Secrets (gitleaks)`, `Bandit`, `SCA (pip-audit, Trivy)` et `Image (Trivy, SBOM)` sont ajoutés aux **status checks requis** du ruleset `protection-main`, en plus de `Lint (ruff)` et des deux jobs de tests. `SAST (Semgrep)` n'est pas requis : il est non bloquant par conception.
+
+**Lancé sur le code actuel, le workflow échoue**, comme attendu : 3 jobs bloquants sont en échec.
+
+![Résultat des jobs : Bandit, SCA et Image en échec](docs/3b-etape8-resultat-jobs.png)
+
+**Problèmes détectés :**
+
+| Outil | Règle ou CVE | Fichier | Sévérité | Commentaire |
+|---|---|---|---|---|
+| Bandit | B104 `hardcoded_bind_all_interfaces` | `wsgi.py:6` | MEDIUM | `app.run(host="0.0.0.0", debug=True)` : serveur de développement exposé sur toutes les interfaces, avec le débogueur Werkzeug |
+| Bandit | B608 `hardcoded_sql_expressions` | `app/routes.py:70` | MEDIUM | **injection SQL** : `q` est concaténé dans la requête de `/tasks/search` |
+| Bandit | B506 `yaml_load` | `app/routes.py:78` | MEDIUM | `yaml.load(..., Loader=yaml.Loader)` sur des données envoyées par l'utilisateur (`/tasks/import`) : **exécution de code** possible |
+| Semgrep | `python.flask.security.injection.tainted-sql-string` | `app/routes.py:70` | Error (élevée) | même injection SQL, confirmée par analyse de flux (donnée de requête → SQL) |
+| Semgrep | `python.lang.security.deserialization.avoid-pyyaml-load` | `app/routes.py:78` | Error (élevée) | même désérialisation non sûre |
+| Semgrep | `python.flask.security.audit.app-run-param-config.avoid_app_run_with_bad_host` | `wsgi.py:6` | Warning | même écoute sur `0.0.0.0` |
+| Semgrep | `dependabot-missing-cooldown` (×3) | `.github/dependabot.yml:5`, `:13`, `:21` | Warning | pas de délai avant d'adopter une nouvelle version : une version piégée publiée sur PyPI serait proposée immédiatement |
+| pip-audit | PYSEC-2026-2151 | `requirements.txt` (flask 3.0.3) | non fournie | corrigée en 3.1.3 |
+| pip-audit | PYSEC-2026-2045, -1860, -3417 (corrigées en 3.0.6), -2046 (3.1.4), -2044 (3.1.5), -2320 (3.1.6), -4312 (3.1.9) | `requirements.txt` (werkzeug 3.0.3, dépendance de Flask) | non fournie | 7 vulnérabilités, corrigées à partir de 3.1.9 |
+| pip-audit | PYSEC-2026-1475, -1472 (3.1.5), -1471 (3.1.6) | `requirements.txt` (jinja2 3.1.4) | non fournie | corrigées en 3.1.6 |
+| pip-audit | PYSEC-2026-1873 (2.32.0), -1872 (2.32.4), -2275 (2.33.0) | `requirements.txt` (requests 2.31.0) | non fournie | corrigées en 2.33.0 |
+| Trivy fs | aucune | `requirements.txt` | — | 0 vulnérabilité HIGH ou CRITICAL corrigeable |
+| Trivy image | **CVE-2026-124851** | paquet Debian `libzstd1` 1.5.7+dfsg-1 (image de base `python:3.12-slim`, Debian 13.8) | **HIGH** | corrigée dans 1.5.7+dfsg-1+deb13u1 : il faut reconstruire sur une image de base à jour |
+
+pip-audit annonce « 25 known vulnerabilities in 4 packages » parce qu'il affiche chaque avis plusieurs fois. Après dédoublonnage, il y a **14 vulnérabilités distinctes**.
+
+![Bandit : 3 anomalies de sévérité moyenne](docs/3b-etape8-bandit.png)
+
+![pip-audit : 14 vulnérabilités dans 4 paquets](docs/3b-etape8-pip-audit.png)
+
+![Trivy : 1 CVE HIGH dans l'image, rien sur requirements.txt](docs/3b-etape8-trivy.png)
+
+**Security › Code scanning** : les 6 alertes Semgrep sont publiées sur `main`, avec la règle, le fichier et la ligne. Elles restent ouvertes tant que le code n'est pas corrigé.
+
+![Security › Code scanning : 6 alertes Semgrep](docs/3b-etape8-code-scanning.png)
+
+**Analyse :**
+- **Bandit et Semgrep se recoupent** sur les 3 failles du code (B104/B608/B506). Semgrep va plus loin : il **suit la donnée** depuis la requête HTTP jusqu'au SQL (`tainted-sql-string`), ce qui réduit les faux positifs (Bandit ne donne qu'une confiance « Low » à B608). Il analyse aussi les fichiers de configuration (`dependabot.yml`).
+- **pip-audit et Trivy fs ne disent pas la même chose** sur `requirements.txt`. pip-audit échoue dès **qu'une** vulnérabilité connue existe, quelle que soit sa sévérité, alors que Trivy n'échoue que sur du **HIGH ou CRITICAL corrigeable** (règle R3) et ne trouve rien. pip-audit est donc **plus strict que la PSSI**. On le garde bloquant, car toutes ces vulnérabilités ont un correctif disponible.
+- **L'image** est vulnérable par sa **couche système**, et non par le code de l'application. Le Dockerfile est correct (image slim, utilisateur non root), mais une image de base se périme : il faut la reconstruire régulièrement. C'est ce que permettent le déclenchement hebdomadaire de Trivy et la PR Dependabot `docker`.
+- Les corrections (code, dépendances, image) sont l'objet de la **partie C**. Tant qu'elles ne sont pas faites, **plus rien ne peut être fusionné dans `main`** : c'est l'effet recherché par la règle « contrôles obligatoires ».
 
 ## Jour 4 – DAST, non-régression, performance du pipeline

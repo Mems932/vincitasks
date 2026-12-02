@@ -300,10 +300,10 @@ bandit signale aussi B104 (écoute sur `0.0.0.0` dans `wsgi.py`), B608 (injectio
 
 ![bandit : alertes B105](docs/3a-etape1-bandit.png)
 
-À noter : `STORAGE_ACCESS_KEY_ID = "AKIAZ7VINCITASKS0001"` n'est détectée par **aucun** des deux outils. C'est pourtant un identifiant de clé : seul, il ne donne pas accès, mais il doit être révoqué avec la clé secrète associée.
+À noter : `STORAGE_ACCESS_KEY_ID = "AKIAZ7…0001"` n'est détectée par **aucun** des deux outils. C'est pourtant un identifiant de clé : seul, il ne donne pas accès, mais il doit être révoqué avec la clé secrète associée.
 
 **Les deux outils trouvent-ils les mêmes choses ? Non, ils sont complémentaires :**
-- **gitleaks** recherche des **formes de secrets** (expressions régulières par fournisseur et entropie) dans **tout l'historique Git** et dans tous les types de fichiers. Il trouve la clé à forte entropie, mais il ignore `SECRET_KEY`, dont l'entropie est trop faible, et `AKIAZ7VINCITASKS0001`, qui ne respecte pas le format exact d'une clé AWS (`[A-Z2-7]{16}`).
+- **gitleaks** recherche des **formes de secrets** (expressions régulières par fournisseur et entropie) dans **tout l'historique Git** et dans tous les types de fichiers. Il trouve la clé à forte entropie, mais il ignore `SECRET_KEY`, dont l'entropie est trop faible, et `AKIAZ7…0001`, qui ne respecte pas le format exact d'une clé AWS (`[A-Z2-7]{16}`).
 - **bandit** est un analyseur **de code Python** : il repère une **chaîne littérale affectée à une variable dont le nom évoque un mot de passe ou une clé**, sans regarder la valeur. Il trouve donc `SECRET_KEY`, mais il ne voit **que le code actuel**, ni l'historique ni les fichiers non Python, et produit plus de faux positifs (n'importe quelle variable nommée `…_KEY`).
 
 Il faut donc les deux : gitleaks pour l'historique et les formats connus, bandit pour le code Python.
@@ -337,5 +337,54 @@ Principe : **un secret publié est compromis**, même s'il a été supprimé. La
 | **Ce que cela ne résout pas** | le secret **a déjà été publié** : il peut avoir été copié par des clones, des forks, des caches, des robots qui surveillent GitHub en temps réel, ou être encore visible dans d'anciennes PR et vues de commits. Réécrire l'historique **ne révoque rien** : seule la révocation protège réellement |
 
 Les secrets révoqués et laissés dans l'historique sont donc **documentés dans `.gitleaksignore`** (empreinte et date de révocation), pour que la CI reste utile sans masquer de nouveaux secrets.
+
+![Procédure de remédiation](docs/3a-etape2-remediation.png)
+
+#### Étape 3 · Externaliser les secrets
+
+- `app/config.py` : chaque valeur en dur est remplacée par `os.environ.get("NOM", "")` (`SECRET_KEY`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`). Le code ne contient plus aucun secret, et `bandit` ne signale plus de B105.
+- **Secret d'environnement** `SECRET_KEY` créé dans **Settings › Environments › production**. Sa valeur est aléatoire (48 octets), générée localement, et n'a jamais été affichée ni écrite dans un fichier. Elle n'est accessible qu'aux jobs de l'environnement `production`, donc **après approbation** : c'est ce qui répond à la règle R7 (secrets dans un coffre).
+- Transmission au conteneur : `scripts/deploy.sh` lance `docker run … -e SECRET_KEY …`, et le job de production (ainsi que le retour arrière) fournit la valeur via `env: SECRET_KEY: ${{ secrets.SECRET_KEY }}`. `-e SECRET_KEY` sans `=valeur` reprend la variable de l'environnement du job : la valeur n'apparaît ni dans la commande ni dans les logs, et GitHub masque de toute façon les secrets dans les journaux.
+- Tests : **9 tests passent toujours**, et `ruff check .` ne signale rien.
+
+#### Étape 4 · gitleaks en CI et en pre-commit
+
+**Workflow `.github/workflows/security.yml`**, job « Secrets (gitleaks) » : `actions/checkout` avec `fetch-depth: 0` (historique complet), puis `gitleaks/gitleaks-action`. Le job se déclenche sur les PR, sur les push vers `main` et à la demande (`workflow_dispatch`, pour un scan complet de l'historique).
+
+**Le job échoue-t-il alors que les secrets ont été retirés ? Oui**, et c'est normal :
+- **supprimer un secret du code ne le supprime pas de Git** : il reste dans les commits précédents (`f92121a`), et un scan de l'historique (`gitleaks git`, ou le job lancé à la demande) le retrouve toujours. En local, `gitleaks git` renvoie encore `leaks found: 1` (code de sortie 1) après la correction ;
+- sur la PR, le premier passage du job a échoué : il signalait l'identifiant de clé `AKIAZ7…0001`, que j'avais **recopié en entier dans ce rapport** pour l'analyser. C'est un bon exemple de fuite involontaire **dans la documentation**. Ce premier passage utilisait aussi une version de gitleaks différente de celle du poste, dont la règle AWS est plus large.
+
+![Premier passage : le job gitleaks échoue](docs/3a-etape4-gitleaks-ci-echec.png)
+
+Corrections apportées :
+- la CI utilise désormais **la même version de gitleaks (8.30.1)** que le poste et le hook pre-commit (`GITLEAKS_VERSION`), pour que les résultats soient **reproductibles** partout ;
+- l'identifiant est masqué dans le rapport (`AKIAZ7…0001`) ;
+- **`.gitleaksignore`** liste les **empreintes** (champ `Fingerprint`) des seuls secrets **révoqués**, chacune avec un commentaire qui précise la date de révocation (2026-12-02). Un secret nouveau, ou non révoqué, continue donc de faire échouer le job.
+
+**Hook pre-commit** : `.pre-commit-config.yaml` contient le hook officiel gitleaks, avant ruff. Sur ce poste, Windows (Smart App Control) bloque le binaire que pre-commit télécharge : on utilise donc la variante officielle **`gitleaks-docker`** du même dépôt, et pre-commit est lancé avec `python -m pre_commit`. Test : un commit contenant un faux jeton `ghp_` suivi de 36 caractères est **refusé** (`Detect hardcoded secrets… Failed`, règle `github-pat`), et aucun commit n'est créé.
+
+![Commit refusé par le hook gitleaks](docs/3a-etape4-precommit-refus.png)
+
+**Protection côté GitHub** : **Secret scanning** et **Push protection** sont activés. GitHub les active par défaut sur les dépôts publics, et on l'a vérifié par l'API. La push protection bloque côté serveur un push contenant un secret connu, même si le hook local n'est pas installé : c'est la défense en profondeur.
+
+![Secret scanning et push protection activés](docs/3a-etape4-secret-scanning.png)
+
+#### Étape 5 · Durcir les workflows
+
+Appliqué aux **4 workflows** (`ci.yml`, `cd.yml`, `rollback.yml`, `security.yml`) :
+
+| Mesure | Mise en œuvre | Risque couvert |
+|---|---|---|
+| `permissions: {}` au niveau du workflow, puis droits **par job** | ex. `lint` et `test` : `contents: read` ; `image` : `+ packages: write` ; `release` : `contents: write` seulement | un job compromis n'obtient que les droits strictement nécessaires (règle R7, moindre privilège) |
+| `persist-credentials: false` sur **tous** les `actions/checkout` | aucun job n'a besoin de pousser du code | le jeton n'est pas laissé dans `.git/config`, où une étape suivante (dépendance, script) pourrait le lire |
+| Actions **épinglées par SHA de commit complet**, version en commentaire | **toutes** les actions, y compris `checkout` et `setup-python`, comme `actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0` | un tag comme `v4` peut être déplacé vers du code malveillant si l'action est compromise ; un SHA est immuable |
+| Aucune expression `${{ }}` directement dans un `run:` | les valeurs (`needs.*.outputs`, `inputs.version`, `github.event.head_commit.author.name`) passent par `env:` | injection de commandes : un nom d'auteur ou une entrée contenant `"; curl … \| sh` serait exécuté par le shell |
+
+Les noms des jobs `Lint (ruff)` et `Tests (Python 3.x)` sont conservés, car ce sont les checks obligatoires du ruleset de `main`. Dependabot (étape 6) mettra à jour automatiquement les SHA épinglés.
+
+#### Étape 6 · Dependabot
+
+`.github/dependabot.yml` : mises à jour **hebdomadaires** pour trois écosystèmes. Chacun a son préfixe de commit conventionnel : `pip` (`chore(deps)`), `github-actions` (`chore(ci)`) et `docker` (`chore(docker)`).
 
 ## Jour 4 – DAST, non-régression, performance du pipeline

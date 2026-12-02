@@ -5,11 +5,15 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_dispatch:   # scan complet de l'historique à la demande
+  schedule:
+    - cron: "0 6 * * 1"   # chaque lundi à 06:00 UTC : nouvelles CVE sur du code inchangé
+  workflow_dispatch:      # scan complet à la demande
 
+# Aucune permission par défaut : chaque job déclare uniquement ce dont il a besoin
 permissions: {}
 
 jobs:
+  # R1 : aucun secret dans le code ni dans l'historique (bloquant)
   secrets:
     name: Secrets (gitleaks)
     runs-on: ubuntu-latest
@@ -26,3 +30,104 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: false
           GITLEAKS_VERSION: "8.30.1"   # même version que le poste et le hook pre-commit
+
+  # R4 : analyse statique multi-règles, publiée dans Security › Code scanning (non bloquant)
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    permissions:
+      contents: read
+      security-events: write   # publier le rapport SARIF dans Code scanning
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Semgrep (p/python + p/owasp-top-ten)
+        run: semgrep scan --config p/python --config p/owasp-top-ten --sarif --output semgrep.sarif
+      - name: Publier dans Code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  # R4 : anomalies de sévérité moyenne ou plus dans le code Python (bloquant)
+  bandit:
+    name: Bandit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: pip install bandit
+      - run: bandit -r app wsgi.py --severity-level medium
+
+  # R3 : dépendances vulnérables (bloquant)
+  sca:
+    name: SCA (pip-audit, Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      - name: pip-audit (dépendances Python)
+        run: pip-audit -r requirements.txt
+      - name: Trivy (système de fichiers)
+        if: success() || failure()   # s'exécute même si pip-audit a échoué, pour tout voir
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # R5 + R6 : image analysée avant publication, SBOM conservé 90 jours (bloquant)
+  image:
+    name: Image (Trivy, SBOM)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Construire l'image
+        run: docker build -t vincitasks:scan .
+      - name: Trivy (image)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: vincitasks:scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: SBOM CycloneDX
+        if: success() || failure()   # l'inventaire est produit même si l'image est vulnérable
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: vincitasks:scan
+          format: cyclonedx
+          output: sbom.cdx.json
+          exit-code: "0"
+      - name: Archiver le SBOM (90 jours)
+        if: success() || failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: 90

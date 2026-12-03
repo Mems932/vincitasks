@@ -26,16 +26,25 @@ jobs:
     permissions:
       contents: read        # lire le code et l'historique
       pull-requests: read   # lister les commits d'une PR
+    env:
+      GITLEAKS_VERSION: "8.30.1"   # même version que le poste et le hook pre-commit
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           fetch-depth: 0    # tout l'historique : un secret supprimé reste dans les anciens commits
+      # Analyse de cause (Jour 4) : une différence de version entre la CI et le poste
+      # a déjà produit des résultats différents. On interdit désormais cet écart.
+      - name: Vérifier que le hook pre-commit utilise la même version de gitleaks
+        run: |
+          if ! grep -Eq "rev: v${GITLEAKS_VERSION}( |$)" .pre-commit-config.yaml; then
+            echo "::error::.pre-commit-config.yaml n'utilise pas gitleaks v${GITLEAKS_VERSION} : versions désalignées entre le poste et la CI"
+            exit 1
+          fi
       - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: false
-          GITLEAKS_VERSION: "8.30.1"   # même version que le poste et le hook pre-commit
 
   # R4 : analyse statique multi-règles, publiée dans Security › Code scanning (non bloquant)
   sast:

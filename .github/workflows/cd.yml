@@ -12,6 +12,7 @@ jobs:
   image:
     name: Construire et publier l'image
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # un job bloqué ne consomme pas 6 h de runner
     permissions:
       contents: read
       packages: write
@@ -61,6 +62,7 @@ jobs:
     name: Déployer en recette
     needs: image
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # un job bloqué ne consomme pas 6 h de runner
     environment: recette
     permissions:
       contents: read   # lire les scripts de déploiement
@@ -89,6 +91,7 @@ jobs:
     name: Déployer en production
     needs: [image, deploy-recette]
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # un job bloqué ne consomme pas 6 h de runner
     environment: production
     permissions:
       contents: read
@@ -136,6 +139,7 @@ jobs:
     needs: deploy-production
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 5   # un job bloqué ne consomme pas 6 h de runner
     permissions:
       contents: write   # créer la release GitHub
     steps:

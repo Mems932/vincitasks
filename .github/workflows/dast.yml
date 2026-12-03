@@ -22,8 +22,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          # Le commit exact que le CD vient de déployer (ou la branche en lancement manuel)
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # Code de la branche par défaut (main), jamais celui du run déclencheur :
+          # avec workflow_run, extraire head_sha exécuterait du code non relu dans un contexte privilégié
+
 
       - name: Construire et démarrer l'application (recette simulée)
         run: |

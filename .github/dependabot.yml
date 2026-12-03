@@ -1,4 +1,5 @@
 # Mises à jour automatiques des dépendances (PR hebdomadaires)
+# cooldown : une nouvelle version n'est proposée qu'après 7 jours (protection contre une version malveillante publiée puis retirée)
 version: 2
 updates:
   # Dépendances Python (requirements.txt, requirements-dev.txt)
@@ -6,6 +7,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7   # laisser 7 jours à la communauté pour repérer une version piégée
     commit-message:
       prefix: "chore(deps)"
 
@@ -14,6 +17,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7   # laisser 7 jours à la communauté pour repérer une version piégée
     commit-message:
       prefix: "chore(ci)"
 
@@ -22,5 +27,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7   # laisser 7 jours à la communauté pour repérer une version piégée
     commit-message:
       prefix: "chore(docker)"

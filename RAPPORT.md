@@ -1,6 +1,6 @@
 # Rapport de TP – CI/CD M1
 
-Nom(s) : Ben Khelifa (travail individuel, sans binôme)
+Nom(s) : Mehdi, Adam, Elyes
 Dépôt : https://github.com/Mems932/vincitasks
 
 ## Jour 1 – Contrôle des changements et premier pipeline

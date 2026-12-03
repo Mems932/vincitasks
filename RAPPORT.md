@@ -518,7 +518,7 @@ Résultat : `pip-audit -r requirements.txt` affiche **« No known vulnerabilitie
 
 **Image** : la CVE HIGH `CVE-2026-124851` (`libzstd1`) venait de la **couche Debian** de `python:3.12-slim`. Le Dockerfile applique désormais les correctifs de sécurité Debian dans l'image finale (`apt-get update && apt-get upgrade -y`, puis nettoyage de `/var/lib/apt/lists`). `libzstd1` passe en `1.5.7+dfsg-1+deb13u1`, la version corrigée, et Trivy image ne signale plus rien. L'image reste non root (`uid=10001`) et ne grossit que de 5 Mo (196 → 201 MB).
 
-**Configuration Dependabot** : ajout d'un `cooldown` de 3 jours par écosystème, ce qui ferme les 3 alertes Semgrep `dependabot-missing-cooldown`. Une nouvelle version n'est proposée qu'après 3 jours, le temps qu'une éventuelle version piégée soit repérée et retirée.
+**Configuration Dependabot** : ajout d'un `cooldown` de **7 jours** par écosystème (valeur recommandée par la règle Semgrep : un premier essai à 3 jours restait signalé), ce qui ferme les 3 alertes `dependabot-missing-cooldown`. Une nouvelle version n'est proposée qu'après 7 jours, le temps qu'une éventuelle version piégée soit repérée et retirée.
 
 **Résultat final sur `main`** : les 5 jobs du workflow Security sont verts, et les 3 alertes Code scanning du code (SQL, YAML, serveur de développement) sont **fermées comme corrigées**.
 

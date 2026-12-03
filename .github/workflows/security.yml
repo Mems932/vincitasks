@@ -12,11 +12,17 @@ on:
 # Aucune permission par défaut : chaque job déclare uniquement ce dont il a besoin
 permissions: {}
 
+# Un nouveau push sur la même branche annule le scan devenu obsolète
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # R1 : aucun secret dans le code ni dans l'historique (bloquant)
   secrets:
     name: Secrets (gitleaks)
     runs-on: ubuntu-latest
+    timeout-minutes: 10   # un job bloqué ne consomme pas 6 h de runner
     permissions:
       contents: read        # lire le code et l'historique
       pull-requests: read   # lister les commits d'une PR
@@ -35,6 +41,7 @@ jobs:
   sast:
     name: SAST (Semgrep)
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # un job bloqué ne consomme pas 6 h de runner
     container:
       image: semgrep/semgrep
     permissions:
@@ -57,6 +64,7 @@ jobs:
   bandit:
     name: Bandit
     runs-on: ubuntu-latest
+    timeout-minutes: 10   # un job bloqué ne consomme pas 6 h de runner
     permissions:
       contents: read
     steps:
@@ -73,6 +81,7 @@ jobs:
   sca:
     name: SCA (pip-audit, Trivy)
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # un job bloqué ne consomme pas 6 h de runner
     permissions:
       contents: read
     steps:
@@ -99,14 +108,24 @@ jobs:
   image:
     name: Image (Trivy, SBOM)
     runs-on: ubuntu-latest
+    timeout-minutes: 20   # un job bloqué ne consomme pas 6 h de runner
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Construire l'image
-        run: docker build -t vincitasks:scan .
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Construire l'image (cache des couches Docker)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          load: true                 # image disponible localement pour Trivy
+          tags: vincitasks:scan
+          cache-from: type=gha,scope=security-image
+          cache-to: type=gha,mode=max,scope=security-image
+          # Scan hebdomadaire : reconstruction complète, pour récupérer les derniers correctifs Debian
+          no-cache: ${{ github.event_name == 'schedule' }}
       - name: Trivy (image)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

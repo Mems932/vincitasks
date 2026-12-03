@@ -10,7 +10,7 @@ EN_TETES_SECURITE = {
     # 10021 : le navigateur ne devine pas le type de contenu (pas d'interprétation en HTML/JS)
     "X-Content-Type-Options": "nosniff",
     # 10038 : API JSON, aucune ressource ne doit être chargée ni la page encadrée
-    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; form-action 'none'",
     # 10049 : les données des tâches ne sont jamais conservées par un cache ou un proxy
     "Cache-Control": "no-store",
     # 10063 : aucune fonctionnalité sensible du navigateur n'est autorisée

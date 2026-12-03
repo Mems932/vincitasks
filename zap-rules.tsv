@@ -3,3 +3,4 @@
 10063	WARN	(Permissions Policy Header Not Set) - API JSON sans fonctionnalité navigateur : risque faible, en-tête ajouté, suivi en WARN
 90004	WARN	(Cross-Origin-Resource-Policy Header Missing or Invalid) - corrigé (same-origin), suivi en WARN car dépend des futurs clients légitimes
 10049	IGNORE	(Non-Storable / Storable and Cacheable Content) - informatif : avec Cache-Control no-store le contenu est non stockable, aucun risque résiduel
+10055	WARN	(CSP: Failure to Define Directive with No Fallback) - corrigé (form-action none) ; suivi en WARN, durcissement de la CSP déjà en FAIL via 10038
